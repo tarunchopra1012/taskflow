@@ -6,6 +6,8 @@ A production-style **NX 23 monorepo** demonstrating a full-stack task-management
 >
 > Run everything under Node 22 (`nvm use 22`). ESLint uses **flat config** (`eslint.config.mjs`).
 
+> 📘 **Want to build a workspace like this from scratch?** Follow [docs/NX-MONOREPO-BOOTSTRAP.md](docs/NX-MONOREPO-BOOTSTRAP.md) — a verified, step-by-step guide (with a troubleshooting table) for bootstrapping a NestJS + React NX monorepo from an empty folder to green `lint`/`test`/`build`.
+
 ---
 
 ## Table of Contents
