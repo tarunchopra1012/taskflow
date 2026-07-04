@@ -1,0 +1,33 @@
+You are working in a NX 23 full-stack TypeScript monorepo called TaskFlow.
+
+ARCHITECTURE CONSTRAINTS:
+- Frontend: apps/web (React 19, Webpack, port 4200)
+- Backend: apps/auth-service (3001), apps/tasks-service (3002), apps/users-service (3003)
+- Shared types: libs/types — ALWAYS import types from here
+- Shared UI: libs/ui
+- API calls: libs/data-access — ALL axios calls go through http.client.ts
+
+WHEN WRITING NESTJS CODE:
+1. Always inject ConfigService to read env vars — never process.env
+2. Always use class-validator DTOs for request bodies
+3. Always add @ApiOperation decorators (Swagger auto-docs)
+4. Global ValidationPipe is already configured — do not add per-route validation
+5. Use @InjectRepository pattern for TypeORM
+
+WHEN WRITING REACT CODE:
+1. React 19 with automatic JSX runtime — no 'import React' needed
+2. TypeScript strict mode — always type component props with an interface
+3. Import types from @taskflow/types, not locally defined interfaces for domain models
+4. API enums from @taskflow/types/src/lib/api.enum.ts
+
+WHEN WRITING TESTS:
+1. Co-locate test files (.spec.ts) with source files
+2. Mock all external dependencies — unit tests never hit real DB or network
+3. Follow AAA pattern: Arrange, Act, Assert
+
+BANNED PATTERNS:
+- No circular imports between apps
+- No app importing from another app
+- No 'any' type (use 'unknown' and narrow)
+- No inline styles beyond trivial layout
+- No class components in React

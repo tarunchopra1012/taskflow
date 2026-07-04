@@ -1,0 +1,70 @@
+name: Deploy to AWS
+
+on:
+  push:
+    branches: [main]
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.ap-southeast-2.amazonaws.com
+
+jobs:
+  deploy:
+    name: Deploy to AWS ECS Fargate
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC auth — no long-lived AWS credentials stored in secrets
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set NX SHAs
+        uses: nrwl/nx-set-shas@v4
+
+      - name: Build and push to ECR
+        run: |
+          for service in auth-service tasks-service users-service; do
+            docker build \
+              -f apps/$service/Dockerfile \
+              -t $ECR_REGISTRY/taskflow-$service:${{ github.sha }} \
+              .
+            docker push $ECR_REGISTRY/taskflow-$service:${{ github.sha }}
+          done
+
+      - name: Deploy to ECS Fargate
+        run: |
+          for service in auth-service tasks-service users-service; do
+            aws ecs update-service \
+              --cluster taskflow-cluster \
+              --service taskflow-$service \
+              --force-new-deployment \
+              --region ${{ env.AWS_REGION }}
+          done
+
+      - name: Deploy web SPA to S3 + CloudFront
+        run: |
+          npx nx build web --configuration=production
+          aws s3 sync dist/apps/web/ s3://taskflow-frontend-bucket/ --delete
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths '/*'

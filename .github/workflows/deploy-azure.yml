@@ -1,0 +1,88 @@
+name: Deploy to Azure
+
+on:
+  push:
+    branches: [main]
+
+env:
+  AZURE_REGISTRY: taskflowacr.azurecr.io
+  RESOURCE_GROUP: taskflow-rg
+  ENVIRONMENT: taskflow-env
+
+jobs:
+  deploy:
+    name: Build, Push & Deploy to Azure Container Apps
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Login to Azure Container Registry
+        run: az acr login --name taskflowacr
+
+      - name: Set NX SHAs
+        uses: nrwl/nx-set-shas@v4
+
+      - name: Build and push Docker images for affected services
+        run: |
+          for service in auth-service tasks-service users-service; do
+            if npx nx affected --target=build --base=$NX_BASE --head=$NX_HEAD \
+              --dry-run 2>&1 | grep -q "$service"; then
+              echo "Building $service..."
+              docker build \
+                -f apps/$service/Dockerfile \
+                -t $AZURE_REGISTRY/$service:${{ github.sha }} \
+                -t $AZURE_REGISTRY/$service:latest \
+                .
+              docker push $AZURE_REGISTRY/$service:${{ github.sha }}
+              docker push $AZURE_REGISTRY/$service:latest
+            else
+              echo "Skipping $service (not affected)"
+            fi
+          done
+
+      - name: Deploy auth-service to Azure Container Apps
+        run: |
+          az containerapp update \
+            --name auth-service \
+            --resource-group $RESOURCE_GROUP \
+            --image $AZURE_REGISTRY/auth-service:${{ github.sha }} \
+            --set-env-vars \
+              PG_HOST=${{ secrets.PG_HOST }} \
+              PG_PASSWORD=${{ secrets.PG_PASSWORD }} \
+              JWT_SECRET=${{ secrets.JWT_SECRET }} \
+            || \
+          az containerapp create \
+            --name auth-service \
+            --resource-group $RESOURCE_GROUP \
+            --environment $ENVIRONMENT \
+            --image $AZURE_REGISTRY/auth-service:${{ github.sha }} \
+            --target-port 3001 \
+            --ingress internal \
+            --min-replicas 1 \
+            --max-replicas 5 \
+            --cpu 0.5 --memory 1.0Gi
+
+      - name: Deploy web SPA to Azure Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: 'upload'
+          app_location: '/'
+          output_location: 'dist/apps/web'
+          skip_app_build: false
